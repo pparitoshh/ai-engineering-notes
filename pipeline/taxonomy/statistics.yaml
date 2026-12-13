@@ -44,6 +44,9 @@ topics:
       - id: sample-bias
         gloss: Non-random selection distorts estimates; sampling frame problems.
         aliases: [selection bias, biased sample]
+      - id: random-sampling-and-bias
+        gloss: Population vs sample, simple/stratified random sampling, sample bias (Literary Digest), selection bias, regression to the mean. Single-file home for the whole random-sampling section.
+        aliases: [random sampling, sample bias, selection bias, regression to the mean, vast search effect]
       - id: sample-size
         gloss: How large n must be for a target precision/power. (MLQuest-aligned id)
         aliases: [n, sample size determination]
