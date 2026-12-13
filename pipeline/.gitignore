@@ -1,0 +1,6 @@
+# Local-only: pipeline state, human-review queue, scratch probes, and caches.
+# state/ holds OCR of the book scans (copyrighted text) — never commit.
+state/
+approvals/
+.pytest_cache/
+_*.py

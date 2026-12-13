@@ -1,0 +1,102 @@
+# Pipeline config. Keys are NEVER stored here — they are read at runtime from
+# sibling app .env.local files or ~/.nvidia/api-key, and never printed.
+# ALL model routing lives here: no model names hardcoded in code.
+
+repo_root: ..          # relative to pipeline/
+notes_dir: statistics  # standardized notes root (matches folder refs in his existing notes)
+chunk_pages: 6         # fallback page-group size when no chapter headings are found
+segment_confidence_threshold: 0.7   # below this a unit is flagged for chat confirmation
+max_units_per_source: 20
+
+llm:
+  # Free-tier text/generation chain, tried in order (user-locked routing:
+  # gpt-oss-120b -> nemotron-3-ultra -> gpt-oss-20b). Used by segmenter,
+  # standardizer and all generators.
+  text:
+    - base: https://api.groq.com/openai/v1
+      key_env: GROQ_API_KEY
+      model: openai/gpt-oss-120b
+      extra: { response_format: { type: json_object }, reasoning_effort: low }
+    - base: https://integrate.api.nvidia.com/v1
+      key_env: NVIDIA_API_KEY
+      key_file: ~/.nvidia/api-key
+      model: nvidia/nemotron-3-ultra-550b-a55b
+      extra: { chat_template_kwargs: { enable_thinking: false } }
+    - base: https://api.groq.com/openai/v1
+      key_env: GROQ_API_KEY
+      model: openai/gpt-oss-20b
+      extra: { response_format: { type: json_object }, reasoning_effort: low }
+  # Vision chain (scans -> verbatim transcription), NVIDIA-only per Horarium.
+  vision:
+    - base: https://integrate.api.nvidia.com/v1
+      key_env: NVIDIA_API_KEY
+      key_file: ~/.nvidia/api-key
+      model: nvidia/nemotron-3.5-super-vl-120b-a12b
+      extra: { chat_template_kwargs: { enable_thinking: false } }
+  # Judge A (grounding) chain: NVIDIA nemotron family first. The fallback swaps
+  # to the other provider (Groq gpt-oss-20b) so the gate never stalls.
+  judge_grounding:
+    - base: https://integrate.api.nvidia.com/v1
+      key_env: NVIDIA_API_KEY
+      key_file: ~/.nvidia/api-key
+      model: nvidia/nemotron-3-ultra-550b-a55b
+      extra: { chat_template_kwargs: { enable_thinking: false } }
+    - base: https://api.groq.com/openai/v1
+      key_env: GROQ_API_KEY
+      model: openai/gpt-oss-20b
+      extra: { response_format: { type: json_object }, reasoning_effort: low }
+  # Judge B (pedagogy) chain: Groq gpt-oss family first (different family from A,
+  # so blind spots cancel). Fallback swaps to NVIDIA nemotron-3.5-lightning, which
+  # is also the target when Groq returns a daily-cap 429.
+  judge_pedagogy:
+    - base: https://api.groq.com/openai/v1
+      key_env: GROQ_API_KEY
+      model: openai/gpt-oss-120b
+      extra: { response_format: { type: json_object }, reasoning_effort: low }
+    - base: https://integrate.api.nvidia.com/v1
+      key_env: NVIDIA_API_KEY
+      key_file: ~/.nvidia/api-key
+      model: nvidia/nemotron-3.5-lightning-30b-a3b
+      extra: { chat_template_kwargs: { enable_thinking: false } }
+
+# Judge routing. Default = free-tier chains above (no OpenCode Go at all while its
+# weekly limit is exhausted). Judge verdicts are cached by content hash under
+# state/verdict-cache/ so re-runs and resumes never re-spend quota.
+judges:
+  roles:
+    grounding:                 # Judge A
+      chain: judge_grounding
+      family: nemotron
+    pedagogy:                  # Judge B (independently solves quiz questions)
+      chain: judge_pedagogy
+      family: gpt-oss
+  # Strong pair: OpenCode Go CLI judges (~/.opencode/bin/opencode run -m <model>).
+  # Disabled by default. Used ONLY by:  run_book.py --rejudge strong_pair
+  # Intended as a re-judge pass when OpenCode Go quota is available (resets 01:00).
+  strong_pair:
+    enabled: false
+    opencode_bin: ~/.opencode/bin/opencode
+    quiz_glob: ../../mlquest/data/questions/statistics-*-readout.json   # re-judged too
+    roles:
+      grounding:
+        model: opencode-go/qwen4-max
+        family: qwen
+      pedagogy:
+        model: opencode-go/glm-5.4
+        family: glm
+
+retries:
+  rate_limit_attempts: 3
+  backoff_s: [15, 30]
+
+key_search_paths:      # .env.local files scanned for GROQ_API_KEY / NVIDIA_API_KEY
+                       # (relative to pipeline/; mlquest + horarium are sibling repos)
+  - ../../mlquest/.env.local
+  - ../../horarium/.env.local
+  - ./.env.local
+
+supabase:
+  project_ref: zgpfkkalgbbbskdxuztx   # same project mlquest uses
+  schema: public          # mirrors mlquest migrations, which use the default schema
+  table: notes_index
+  access_token_file: ~/.supabase/access-token

@@ -1,0 +1,194 @@
+version: 1
+comment: >
+  Canonical subject->topic->subtopic tree for the statistics domain.
+  Subtopic ids are lowercase hyphen slugs and must stay stable — they are the
+  join key between notes filenames, the Supabase notes_index table and the
+  MLQuest curriculum glossary (mlquest/data/curriculum/weekly_topics.json).
+  Where MLQuest defines the same subtopic, the MLQuest id is reused verbatim
+  (e.g. p-value, ci, power, mde, sample-size, precision/recall, auc).
+
+subject: statistics
+
+topics:
+  - id: descriptive-statistics
+    name: Descriptive Statistics
+    subtopics:
+      - id: mean
+        gloss: Location of a distribution; sum of values over count; sensitive to outliers.
+        aliases: [average, central tendency, expected value]
+      - id: median
+        gloss: Middle value; robust to outliers; preferred for skewed data.
+        aliases: [50th percentile]
+      - id: variance
+        gloss: Spread as mean squared deviation; population sigma^2 vs sample s^2.
+        aliases: [spread, dispersion]
+      - id: standard-deviation
+        gloss: Square root of variance, back in data units.
+        aliases: [sd, spread]
+      - id: skewness
+        gloss: Asymmetry of a distribution; mean vs median as a tell.
+        aliases: [skew, distribution shape]
+      - id: correlation
+        gloss: Linear association strength (-1..1); not causation; outliers distort.
+        aliases: [pearson correlation, correlation coefficient]
+
+  - id: sampling
+    name: Sampling
+    subtopics:
+      - id: population-vs-sample
+        gloss: Parameter (mu, sigma, p) vs statistic (x-bar, s, p-hat).
+        aliases: [population, sample, parameter, statistic]
+      - id: random-sampling
+        gloss: Each member has equal chance of selection; basis of unbiased inference.
+        aliases: [simple random sample, srs]
+      - id: sample-bias
+        gloss: Non-random selection distorts estimates; sampling frame problems.
+        aliases: [selection bias, biased sample]
+      - id: sample-size
+        gloss: How large n must be for a target precision/power. (MLQuest-aligned id)
+        aliases: [n, sample size determination]
+
+  - id: sampling-distribution
+    name: Sampling Distribution
+    subtopics:
+      - id: sampling-distribution
+        gloss: Distribution of a statistic across repeated samples.
+        aliases: [distribution of the statistic]
+      - id: central-limit-theorem
+        gloss: Sample means approach normal as n grows, regardless of population shape.
+        aliases: [clt]
+      - id: standard-error
+        gloss: SD of a sampling distribution; s/sqrt(n) for the mean.
+        aliases: [se]
+      - id: bootstrap
+        gloss: Resample with replacement to approximate a sampling distribution.
+        aliases: [bootstrapping, resampling]
+
+  - id: confidence-intervals
+    name: Confidence Intervals
+    subtopics:
+      - id: ci
+        gloss: Interval capturing the parameter at a stated coverage level. (MLQuest-aligned id)
+        aliases: [confidence interval, 95% interval]
+      - id: interval-coverage
+        gloss: What 95% coverage actually means across repeated samples.
+        aliases: [coverage probability]
+
+  - id: hypothesis-testing
+    name: Hypothesis Testing
+    subtopics:
+      - id: hypothesis
+        gloss: Null vs alternative framing of a testable claim. (MLQuest-aligned id)
+        aliases: [null hypothesis, alternative hypothesis, H0, H1]
+      - id: p-value
+        gloss: Probability of data at least this extreme given H0. (MLQuest-aligned id)
+        aliases: [p value, significance probability]
+      - id: significance-level
+        gloss: Pre-set alpha threshold for rejecting H0.
+        aliases: [alpha, type i error rate]
+      - id: type-i-type-ii-errors
+        gloss: False positive vs false negative; alpha and beta tradeoff.
+        aliases: [type 1 error, type 2 error]
+      - id: power
+        gloss: Probability of detecting a real effect; 1 - beta. (MLQuest-aligned id)
+        aliases: [statistical power]
+      - id: mde
+        gloss: Smallest effect worth detecting, set before the test. (MLQuest-aligned id)
+        aliases: [minimum detectable effect]
+      - id: multiple-testing
+        gloss: Many tests inflate false positives; corrections. (MLQuest-aligned id)
+        aliases: [multiple comparisons, bonferroni, fdr]
+      - id: peeking
+        gloss: Repeatedly checking a running test inflates alpha. (MLQuest-aligned id)
+        aliases: [sequential peeking, early stopping]
+
+  - id: t-tests
+    name: t-tests
+    subtopics:
+      - id: t-statistic
+        gloss: Standardized distance of the estimate from H0; estimate over its SE.
+        aliases: [t score]
+      - id: one-sample-t-test
+        gloss: Comparing a sample mean to a hypothesized value.
+        aliases: [one sample t test]
+      - id: two-sample-t-test
+        gloss: Comparing two independent group means; pooled vs unpooled.
+        aliases: [independent t test, welch]
+      - id: degrees-of-freedom
+        gloss: Independent pieces of information; drives the t distribution shape.
+        aliases: [df]
+      - id: anova
+        gloss: Comparing 3+ group means via variance decomposition.
+        aliases: [f test, analysis of variance]
+
+  - id: ab-testing
+    name: A/B Testing
+    comment: Topic id aligned with MLQuest curriculum.
+    subtopics:
+      - id: decision-rules
+        gloss: Pre-registered reject/ship criteria, chosen before data. (MLQuest-aligned id)
+        aliases: [decision criteria]
+      - id: guardrails
+        gloss: Metrics that must not degrade while the main metric moves. (MLQuest-aligned id)
+        aliases: [guardrail metrics]
+      - id: experiment-design
+        gloss: Choosing metric, unit, power and duration before launch.
+        aliases: [experiment setup, test design]
+      - id: srm
+        gloss: Sample ratio mismatch as a data-quality alarm. (MLQuest-aligned id)
+        aliases: [sample ratio mismatch]
+
+  - id: regression
+    name: Regression
+    subtopics:
+      - id: simple-linear-regression
+        gloss: Fitting y = a + bx by least squares; slope as per-unit effect.
+        aliases: [linear regression, ols]
+      - id: multiple-regression
+        gloss: Several predictors at once; coefficients are conditional effects.
+        aliases: [multivariate regression]
+      - id: r-squared
+        gloss: Share of variance explained; use alongside RMSE.
+        aliases: [r2, coefficient of determination]
+      - id: residuals
+        gloss: Actual minus fitted; diagnostics live here.
+        aliases: [residual analysis]
+      - id: dummy-variables
+        gloss: Encoding categorical predictors as 0/1 indicators.
+        aliases: [one-hot encoding, indicator variables]
+
+  - id: classification
+    name: Classification
+    subtopics:
+      - id: logistic-regression
+        gloss: Linear model with logit link; outputs class probabilities.
+        aliases: [logit model]
+      - id: confusion-matrix
+        gloss: TP/FP/FN/TN counts as the base of every metric.
+        aliases: [error matrix]
+      - id: naive-bayes
+        gloss: Conditional independence assumption applied to Bayes' rule.
+        aliases: [bayes classifier]
+      - id: knn
+        gloss: Class by majority vote of nearest neighbours; needs scaling.
+        aliases: [k nearest neighbors]
+
+  - id: model-evaluation
+    name: Model Evaluation
+    comment: Topic id aligned with MLQuest curriculum.
+    subtopics:
+      - id: precision/recall
+        gloss: Exactness vs completeness of positive predictions. (MLQuest-aligned id)
+        aliases: [precision, recall, f1]
+      - id: auc
+        gloss: Area under the ROC curve; ranking quality across thresholds. (MLQuest-aligned id)
+        aliases: [roc auc, area under curve]
+      - id: bias-variance
+        gloss: Underfit vs overfit; error decomposition. (MLQuest-aligned id)
+        aliases: [overfitting, underfitting]
+      - id: train-test-split
+        gloss: Held-out data for honest performance estimates.
+        aliases: [cross validation, holdout]
+      - id: calibration
+        gloss: Do predicted probabilities match observed frequencies? (MLQuest-aligned id)
+        aliases: [probability calibration]

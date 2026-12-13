@@ -1,0 +1,69 @@
+---
+subject: {{ subject }}
+topic: {{ topic_id }}
+subtopics: {{ subtopic_ids }}
+sources:
+{%- for src in sources %}
+  - title: {{ src.title }}
+    detail: {{ src.detail }}
+{%- endfor %}
+updated: {{ updated }}
+---
+
+# ML Notes: {{ subtopic_name }} — {{ key_concepts }}
+
+**Last Updated**: {{ updated }}
+**Folder**: `{{ folder }}`
+
+---
+
+## 1. Core Concept
+
+{{ core_concept }}
+
+---
+
+## 2. Mental Model Comparison
+
+{{ mental_model_intro }}
+
+| {{ mental_model_left_header }} | {{ mental_model_right_header }} |
+|---|---|
+{%- for row in mental_model_rows %}
+| {{ row[0] }} | {{ row[1] }} |
+{%- endfor %}
+
+---
+
+{%- set n_sec = concept_sections | length %}
+{%- for sec in concept_sections %}
+## {{ 2 + loop.index }}. {{ sec.title }}
+
+{{ sec.body }}
+{%- if sec.code %}
+
+```{{ sec.code_lang or 'text' }}
+{{ sec.code }}
+```
+{%- endif %}
+{%- if sec.bullets %}
+
+{%- for b in sec.bullets %}
+- {{ b }}
+{%- endfor %}
+{%- endif %}
+
+---
+
+{%- endfor %}
+## {{ 3 + n_sec }}. Worked Example
+
+{{ worked_example }}
+
+---
+
+## {{ 4 + n_sec }}. Self-Check Questions
+
+{%- for q in self_checks %}
+{{ loop.index }}. {{ q }}
+{%- endfor %}
