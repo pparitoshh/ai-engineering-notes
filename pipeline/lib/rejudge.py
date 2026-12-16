@@ -19,7 +19,8 @@ from pathlib import Path
 from . import judges
 from .common import (PIPELINE_DIR, REPO_ROOT, STATE_DIR, load_config, read_json,
                      sha1, write_json)
-from .llm import _extract_json, cli_run
+from .judges import VERDICT_CACHE_DIR
+from .llm import _extract_json, chat_json, cli_run
 from .standard import parse_front_matter
 
 INGEST_SOURCE = STATE_DIR / "ingest" / "full-source.txt"
@@ -42,17 +43,34 @@ def _targets(pair: dict) -> list[tuple[str, str, Path]]:
     return out
 
 
-def _runner_for(pair: dict):
-    """Judge backend that calls the pair's OpenCode CLI models (no chain fallback)."""
-    bin_path = pair.get("opencode_bin", "~/.opencode/bin/opencode")
+def _runner_for(pair: dict, name: str = "strong_pair"):
+    """Judge backend for the pair. Each role either names a config chain
+    (roles.<role>.chain — API models, cached by content hash, no OpenCode Go)
+    or keeps the legacy OpenCode CLI fields (model + opencode_bin)."""
 
-    def run(role: str, system: str, user: str) -> tuple[dict, str]:
+    def chain_runner(role: str, system: str, user: str) -> tuple[dict, str]:
+        chain_name = pair["roles"][role]["chain"]
+        cache = VERDICT_CACHE_DIR / f"rejudge-{name}\x00{sha1(f'{role}\x00{system}\x00{user}')}.json"
+        if cache.exists():
+            cached = read_json(cache)
+            return cached["parsed"], cached["model"]
+        parsed, model = chat_json(
+            [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            chain_name=chain_name, max_tokens=2000)
+        write_json(cache, {"role": role, "model": model, "parsed": parsed})
+        return parsed, model
+
+    def cli_runner(role: str, system: str, user: str) -> tuple[dict, str]:
         model = pair["roles"][role]["model"]
         messages = [{"role": "system", "content": system},
                     {"role": "user", "content": user}]
-        raw = cli_run({"model": model, "bin": bin_path}, messages)
+        raw = cli_run({"model": model, "bin": pair.get("opencode_bin", "~/.opencode/bin/opencode")}, messages)
         return _extract_json(raw), model
-    return run
+
+    roles = pair["roles"]
+    if all("chain" in r for r in roles.values()):
+        return chain_runner
+    return cli_runner
 
 
 def run_rejudge(name: str, dry_run: bool = False) -> int:
@@ -64,8 +82,9 @@ def run_rejudge(name: str, dry_run: bool = False) -> int:
         raise SystemExit(f"--rejudge {name}: pair must define grounding + pedagogy roles")
 
     targets = _targets(pair)
+    models = {r: (v.get("model") or f"chain:{v['chain']}") for r, v in pair["roles"].items()}
     if dry_run:
-        print(json.dumps({"pair": name, "models": {r: v["model"] for r, v in pair["roles"].items()},
+        print(json.dumps({"pair": name, "models": models,
                           "targets": [f"{k}:{l}" for k, l, _ in targets]}, indent=1))
         return 0
 

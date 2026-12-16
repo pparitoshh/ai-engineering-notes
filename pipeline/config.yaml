@@ -58,6 +58,29 @@ llm:
       key_file: ~/.nvidia/api-key
       model: nvidia/nemotron-3.5-lightning-30b-a3b
       extra: { chat_template_kwargs: { enable_thinking: false } }
+  # Strong re-judge chains (run_book.py --rejudge strong_pair): the SAME nemotron-3-ultra
+  # model with THINKING ENABLED — deeper reasoning for the second-pass check, still free.
+  judge_strong_grounding:
+    - base: https://integrate.api.nvidia.com/v1
+      key_env: NVIDIA_API_KEY
+      key_file: ~/.nvidia/api-key
+      model: nvidia/nemotron-3-ultra-550b-a55b
+      extra: { chat_template_kwargs: { enable_thinking: true } }
+    - base: https://api.groq.com/openai/v1
+      key_env: GROQ_API_KEY
+      model: openai/gpt-oss-120b
+      extra: { response_format: { type: json_object }, reasoning_effort: low }
+  judge_strong_pedagogy:
+    - base: https://integrate.api.nvidia.com/v1
+      key_env: NVIDIA_API_KEY
+      key_file: ~/.nvidia/api-key
+      model: nvidia/nemotron-3-ultra-550b-a55b
+      extra: { chat_template_kwargs: { enable_thinking: true } }
+    - base: https://integrate.api.nvidia.com/v1
+      key_env: NVIDIA_API_KEY
+      key_file: ~/.nvidia/api-key
+      model: nvidia/nemotron-3.5-lightning-30b-a3b
+      extra: { chat_template_kwargs: { enable_thinking: false } }
 
 # Judge routing. Default = free-tier chains above (no OpenCode Go at all while its
 # weekly limit is exhausted). Judge verdicts are cached by content hash under
@@ -70,20 +93,20 @@ judges:
     pedagogy:                  # Judge B (independently solves quiz questions)
       chain: judge_pedagogy
       family: gpt-oss
-  # Strong pair: OpenCode Go CLI judges (~/.opencode/bin/opencode run -m <model>).
-  # Disabled by default. Used ONLY by:  run_book.py --rejudge strong_pair
-  # Intended as a re-judge pass when OpenCode Go quota is available (resets 01:00).
+  # Strong pair: the re-judge pass (run_book.py --rejudge strong_pair). Since 2026-12-16
+  # it runs on the FREE NVIDIA nemotron API chains (user decision: strong OpenCode Go
+  # models are expensive; nemotron-3-ultra with thinking enabled is strong enough for
+  # grounding/pedagogy re-checks). Verdicts cached separately from the default pass.
   strong_pair:
-    enabled: false
-    opencode_bin: ~/.opencode/bin/opencode
+    enabled: true
     quiz_glob: ../../mlquest/data/questions/statistics-*-readout.json   # re-judged too
     roles:
       grounding:
-        model: opencode-go/qwen4-max
-        family: qwen
+        chain: judge_strong_grounding
+        family: nemotron
       pedagogy:
-        model: opencode-go/glm-5.4
-        family: glm
+        chain: judge_strong_pedagogy
+        family: nemotron
 
 retries:
   rate_limit_attempts: 3
