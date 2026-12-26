@@ -26,11 +26,11 @@ SOURCE = ("The standard error of the mean is SE = s / sqrt(n). It describes how 
 # ------------------------------------------------------------------ helpers ---
 
 def sample_note(subtopic_name="Standard error", subtopic="standard-error",
-                topic="sampling-distribution"):
+                topic="sampling-distribution", sources=None):
     """A valid note rendered with the real template."""
     return standard.render_note({
         "subject": "statistics", "topic_id": topic, "subtopic_ids": [subtopic],
-        "sources": [{"title": "statistics/psds", "detail": "Uploaded via ML.Quest"}],
+        "sources": sources or [{"title": "statistics/psds", "detail": "Uploaded via ML.Quest"}],
         "updated": "2026-12-26", "folder": "statistics/psds",
         "subtopic_name": subtopic_name, "key_concepts": "SE = s / sqrt(n)",
         "core_concept": ("The standard error of the mean is SE = s / sqrt(n). It describes how "
@@ -66,7 +66,7 @@ class Harness:
         self.events = []
         self.calls = {"ocr": [], "segment": 0, "generate": [], "judge": 0, "register": []}
         self.units = [unit()]
-        self.note_fn = lambda u, attempt, feedback, prior: sample_note()
+        self.note_fn = lambda u, attempt, feedback, prior, sources: sample_note(sources=sources)
         self.verdicts_fn = lambda note, attempt: verdicts()
 
 
@@ -103,8 +103,9 @@ def install(monkeypatch, tmp_path, harness):
     def fake_generate(u, tax, corpus, book_slug, sources, chain="text", on_call=None,
                       feedback=None, prior_note=None):
         harness.calls["generate"].append({"subtopic": u.subtopic_id, "attempt": len(harness.calls["generate"]) + 1,
-                                          "feedback": feedback, "prior_note": prior_note})
-        return harness.note_fn(u, len(harness.calls["generate"]), feedback, prior_note)
+                                          "feedback": feedback, "prior_note": prior_note,
+                                          "sources": sources})
+        return harness.note_fn(u, len(harness.calls["generate"]), feedback, prior_note, sources)
 
     def fake_judge(note_text, source_text):
         harness.calls["judge"] += 1
@@ -243,8 +244,8 @@ def test_regeneration_once_fixes_deterministic_gate(harness, repo, images):
     bad = sample_note().replace("6. Self-check question 6?\n", "").replace("5. Self-check question 5?\n", "")
     assert any("self-check" in i for i in standard.validate_note(bad))
 
-    def note_fn(u, attempt, feedback, prior):
-        return bad if attempt == 1 else sample_note()
+    def note_fn(u, attempt, feedback, prior, sources):
+        return bad if attempt == 1 else sample_note(sources=sources)
 
     harness.note_fn = note_fn
     out = run_upload.run_upload("statistics/psds", images_dir=str(images),
@@ -366,14 +367,34 @@ def test_apply_plans_rejects_path_traversal(harness, repo):
     assert not (repo.parent / "evil.md").exists()
 
 
+def test_safe_hint_removes_yaml_breakers():
+    assert run_upload.safe_hint("E2E text: peeking") == "E2E text - peeking"
+    assert run_upload.safe_hint("  Chapter 3:\nPeeking  #2  ") == "Chapter 3 - Peeking - 2"
+    assert run_upload.safe_hint(None) == ""
+    assert run_upload.safe_hint("x" * 200, 20) == "x" * 20
+
+
+def test_chapter_hint_with_colon_still_lands_valid_note(harness, repo, images):
+    """A user chapter hint like 'Chapter 3: Peeking' must not break the note front-matter."""
+    out = run_upload.run_upload("statistics/psds", images_dir=str(images),
+                                chapter="Chapter 3: Peeking", repo_root=repo,
+                                progress=harness.progress)
+    assert out["status"] == "landed", out
+    note = (repo / "statistics/psds/standard-error.md").read_text()
+    assert standard.validate_note(note) == []
+    assert "Chapter 3 - Peeking" in note and "Chapter 3: Peeking" not in note
+    # the same sanitized hint reached the generator's source detail
+    assert harness.calls["generate"][0]["sources"][0]["detail"].endswith("— Chapter 3 - Peeking")
+
+
 def test_dry_run_matches_run_book_plan(monkeypatch, harness, repo, images, tmp_path, capsys):
     """The same material -> the same plan (note path + unit count) as run_book --dry-run."""
     import run_book
 
     # a subtopic with no note file in the real repo (so run_book's same-dry-run gate sees a new note)
     harness.units = [unit(subtopic_id="peeking", title="Peeking")]
-    harness.note_fn = lambda u, attempt, feedback, prior: sample_note(
-        subtopic_name="Peeking", subtopic="peeking", topic="hypothesis-testing")
+    harness.note_fn = lambda u, attempt, feedback, prior, sources: sample_note(
+        subtopic_name="Peeking", subtopic="peeking", topic="hypothesis-testing", sources=sources)
     d = run_upload.run_upload("statistics/psds", images_dir=str(images), chapter="Sampling",
                               repo_root=repo, dry_run=True, progress=harness.progress)
     assert d["status"] == "landed" and d["dry_run"] is True

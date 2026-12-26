@@ -65,6 +65,13 @@ class UploadError(Exception):
     """Plain-English, user-presentable failure (message is shown to the user)."""
 
 
+def safe_hint(text, limit: int = 80) -> str:
+    """Sanitize a user-supplied hint (chapter/book) so it can never break YAML front-matter."""
+    s = re.sub(r"[:\r\n\t#]+", " - ", str(text or ""))
+    s = re.sub(r"\s+", " ", s).strip(" -")
+    return s[:limit].strip(" -")
+
+
 # ------------------------------------------------------------- progress ---
 
 from job_progress import Progress, configured, report_outcome  # noqa: E402
@@ -205,7 +212,8 @@ def run_upload(source_slug: str, *, images_dir=None, pdf=None, text=None, chapte
                 "a subject the pipeline knows (statistics).")
         tax = load_taxonomy(tax_path)
         ensure_state_dirs()
-        book = book or f"{subject}/{book_slug}"
+        chapter = safe_hint(chapter)
+        book = safe_hint(book, 100) if book else f"{subject}/{book_slug}"
         threshold = float(cfg["segment_confidence_threshold"])
         max_units = int(cfg.get("max_units_per_source", 20))
 
