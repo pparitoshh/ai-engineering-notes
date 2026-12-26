@@ -7,5 +7,4 @@
 - `sampling-distribution` — [psds/bootstrap.md](psds/bootstrap.md) (bootstrap)
 - `sampling-distribution` — [psds/central-limit-theorem.md](psds/central-limit-theorem.md) (central-limit-theorem)
 - `sampling-distribution` — [psds/sampling-distribution.md](psds/sampling-distribution.md) (sampling-distribution)
-- `sampling-distribution` — [e2e-tmp/standard-error.md](e2e-tmp/standard-error.md) (standard-error)
 - `sampling-distribution` — [psds/standard-error.md](psds/standard-error.md) (standard-error)
