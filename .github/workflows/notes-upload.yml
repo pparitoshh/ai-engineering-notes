@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           echo "failed" > push_status.txt
           if [ ! -f outcome.json ]; then echo "No outcome — nothing to commit"; exit 0; fi
-          mapfile -t PATHS < <(python -c 'import json; print("\n".join(n["path"] for n in json.load(open("outcome.json")).get("notes", [])))')
+          mapfile -t PATHS < <(python -c 'import json; print("\n".join(n["path"] for n in json.load(open("outcome.json")).get("notes", []) if n.get("path")))' | sed '/^$/d')
           if [ "${#PATHS[@]}" -eq 0 ]; then
             echo "No notes written — nothing to commit"
             echo "ok" > push_status.txt
@@ -78,7 +78,7 @@ jobs:
           fi
           git config user.name "Paritosh Gupta"
           git config user.email "tosh.6868@gmail.com"
-          for p in "${PATHS[@]}"; do git add -A "${p%%/*}"; done
+          for p in "${PATHS[@]}"; do [ -n "$p" ] && git add -A "${p%%/*}"; done
           if git diff --cached --quiet; then
             echo "No file changes to commit"
           else
@@ -154,7 +154,7 @@ jobs:
           set -euo pipefail
           echo "failed" > push_status.txt
           if [ ! -f outcome.json ]; then echo "No outcome — nothing to commit"; exit 0; fi
-          mapfile -t PATHS < <(python -c 'import json; print("\n".join(n["path"] for n in json.load(open("outcome.json")).get("notes", [])))')
+          mapfile -t PATHS < <(python -c 'import json; print("\n".join(n["path"] for n in json.load(open("outcome.json")).get("notes", []) if n.get("path")))' | sed '/^$/d')
           if [ "${#PATHS[@]}" -eq 0 ]; then
             echo "No notes written — nothing to commit"
             echo "ok" > push_status.txt
@@ -162,7 +162,7 @@ jobs:
           fi
           git config user.name "Paritosh Gupta"
           git config user.email "tosh.6868@gmail.com"
-          for p in "${PATHS[@]}"; do git add -A "${p%%/*}"; done
+          for p in "${PATHS[@]}"; do [ -n "$p" ] && git add -A "${p%%/*}"; done
           if git diff --cached --quiet; then
             echo "No file changes to commit"
           else
