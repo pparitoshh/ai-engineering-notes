@@ -67,38 +67,15 @@ class UploadError(Exception):
 
 # ------------------------------------------------------------- progress ---
 
-class Progress:
-    """Stage reporter: prints a line and (when configured) PATCHes the ML.Quest job."""
+from job_progress import Progress, configured, report_outcome  # noqa: E402
 
-    def __init__(self, job_id: str = "", app_url: str | None = None, secret: str | None = None):
-        self.job_id = job_id or ""
-        self.app_url = (app_url if app_url is not None else os.environ.get("MLQUEST_APP_URL", "")).rstrip("/")
-        self.secret = secret if secret is not None else os.environ.get("MLQUEST_CRON_SECRET", "")
-        self._last = None
 
-    @property
-    def enabled(self) -> bool:
-        return bool(self.job_id and self.app_url and self.secret)
-
-    def __call__(self, status: str, detail: str = "") -> None:
-        print(f"[{status}] {detail}", flush=True)
-        if not self.enabled or self._last == (status, detail):
-            return
-        self._last = (status, detail)
-        payload = {"status": status, "stage_detail": detail}
-        req = urlreq.Request(
-            f"{self.app_url}/api/notes/jobs/{self.job_id}",
-            data=json.dumps(payload).encode(),
-            headers={"Content-Type": "application/json",
-                     "Authorization": f"Bearer {self.secret}",
-                     "User-Agent": "studium-notes-upload/1.0"},
-            method="PATCH",
-        )
-        try:
-            with urlreq.urlopen(req, timeout=15) as resp:
-                resp.read()
-        except Exception as e:  # noqa: BLE001 - progress must never kill the run
-            print(f"[progress] PATCH failed: {type(e).__name__}", flush=True)
+def _maybe_report(outcome: dict, job_id: str) -> None:
+    """Send the final job state to ML.Quest unless the workflow will do it after the push."""
+    if os.environ.get("MLQUEST_DEFER_FINAL") == "1":
+        return
+    if job_id and configured(job_id):
+        report_outcome(outcome, job_id=job_id)
 
 
 # --------------------------------------------------------------- errors ---
@@ -381,6 +358,7 @@ def run_upload(source_slug: str, *, images_dir=None, pdf=None, text=None, chapte
         outcome["summary"] = summarize(outcome)
         outcome["seconds"] = round(time.time() - t0, 1)
         progress(outcome["status"], outcome["summary"])
+        _maybe_report(outcome, job_id)
         return outcome
     except Exception as err:  # noqa: BLE001 - always return a structured outcome
         outcome["status"] = "failed"
@@ -389,6 +367,7 @@ def run_upload(source_slug: str, *, images_dir=None, pdf=None, text=None, chapte
         outcome["seconds"] = round(time.time() - t0, 1)
         print(f"[error] {type(err).__name__}: {str(err)[:300]}", flush=True)
         progress("failed", outcome["error"])
+        _maybe_report(outcome, job_id)
         return outcome
 
 
@@ -501,6 +480,7 @@ def run_apply(plans, *, dry_run: bool = False, repo_root: Path | str | None = No
             or "nothing could be applied"
         outcome["summary"] = outcome["error"]
     progress(outcome["status"], outcome["summary"])
+    _maybe_report(outcome, job_id)
     return outcome
 
 

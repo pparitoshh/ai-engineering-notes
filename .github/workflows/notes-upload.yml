@@ -1,0 +1,196 @@
+name: Notes upload
+
+# ML.Quest 📖 Notes upload worker (free tiers only: Groq + NVIDIA).
+# Dispatched by the app:
+#   notes-upload  -> run the Studium pipeline on the job's files (OCR -> segment ->
+#                    standardize -> two-judge gate -> write or approval plan), commit
+#                    new notes to master, sync the app index.
+#   notes-approve -> apply the user-approved merge plans (stored in the job result),
+#                    commit, sync.
+# Progress is PATCHed to <app>/api/notes/jobs/<id> with the MLQUEST_CRON_SECRET bearer.
+
+on:
+  repository_dispatch:
+    types: [notes-upload, notes-approve]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: notes-upload
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    if: github.event.action == 'notes-upload'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      MLQUEST_APP_URL: ${{ secrets.MLQUEST_APP_URL }}
+      MLQUEST_CRON_SECRET: ${{ secrets.MLQUEST_CRON_SECRET }}
+      JOB_ID: ${{ github.event.client_payload.job_id }}
+      SOURCE_SLUG: ${{ github.event.client_payload.source_slug }}
+      CHAPTER_HINT: ${{ github.event.client_payload.chapter_hint || '' }}
+      PAYLOAD: ${{ toJson(github.event.client_payload) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pipeline dependencies
+        run: python -m pip install --quiet pypdf pyyaml jinja2
+
+      - name: Download uploaded files from Supabase Storage
+        run: python pipeline/fetch_uploads.py --dest uploads --payload-env PAYLOAD
+
+      - name: Run the Studium pipeline
+        env:
+          MLQUEST_DEFER_FINAL: "1"
+        run: |
+          set +e
+          ARGS=(--source "$SOURCE_SLUG" --job-id "$JOB_ID" --chapter "$CHAPTER_HINT" --out outcome.json)
+          if [ -d uploads/images ]; then ARGS+=(--images-dir uploads/images); fi
+          if [ -f uploads/book.pdf ]; then ARGS+=(--pdf uploads/book.pdf); fi
+          if [ -f uploads/text.txt ]; then ARGS+=(--text uploads/text.txt); fi
+          python pipeline/run_upload.py "${ARGS[@]}"
+          echo "run_upload exit: $?"
+          set -e
+
+      - name: Commit and push landed notes
+        run: |
+          set -euo pipefail
+          echo "failed" > push_status.txt
+          if [ ! -f outcome.json ]; then echo "No outcome — nothing to commit"; exit 0; fi
+          mapfile -t PATHS < <(python -c 'import json; print("\n".join(n["path"] for n in json.load(open("outcome.json")).get("notes", [])))')
+          if [ "${#PATHS[@]}" -eq 0 ]; then
+            echo "No notes written — nothing to commit"
+            echo "ok" > push_status.txt
+            exit 0
+          fi
+          git config user.name "Paritosh Gupta"
+          git config user.email "tosh.6868@gmail.com"
+          for p in "${PATHS[@]}"; do git add -A "${p%%/*}"; done
+          if git diff --cached --quiet; then
+            echo "No file changes to commit"
+          else
+            TITLES="$(python -c 'import json; print(", ".join(n.get("title", "") for n in json.load(open("outcome.json")).get("notes", [])))')"
+            git commit -m "Notes upload ${JOB_ID}: ${TITLES}"
+            for i in 1 2 3; do
+              if git push origin HEAD:master; then break; fi
+              git pull --rebase origin master || true
+              sleep 3
+            done
+          fi
+          git fetch origin master
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ]; then echo "ok" > push_status.txt; fi
+          cat push_status.txt
+
+      - name: Sync the ML.Quest notes index
+        run: |
+          if [ -f outcome.json ] && [ "$(cat push_status.txt)" = "ok" ]; then
+            for i in 1 2 3; do
+              code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+                -H "Authorization: Bearer ${MLQUEST_CRON_SECRET}" \
+                "${MLQUEST_APP_URL}/api/notes/sync" || true)
+              echo "sync attempt $i -> HTTP $code"
+              if [ "$code" = "200" ]; then break; fi
+              sleep 10
+            done
+          fi
+
+      - name: Report job status to ML.Quest
+        if: always()
+        run: python pipeline/job_progress.py --outcome outcome.json --job-id "$JOB_ID" --require-push || true
+
+  approve:
+    if: github.event.action == 'notes-approve'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      MLQUEST_APP_URL: ${{ secrets.MLQUEST_APP_URL }}
+      MLQUEST_CRON_SECRET: ${{ secrets.MLQUEST_CRON_SECRET }}
+      JOB_ID: ${{ github.event.client_payload.job_id }}
+      PAYLOAD: ${{ toJson(github.event.client_payload) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pipeline dependencies
+        run: python -m pip install --quiet pypdf pyyaml jinja2
+
+      - name: Write the stored approval plans
+        run: |
+          python -c 'import json, os; p = json.loads(os.environ["PAYLOAD"]); plans = p.get("plans") or []; json.dump(plans, open("plans.json", "w"), ensure_ascii=False)'
+          python -c 'import json; print(len(json.load(open("plans.json"))), "plan(s) to consider")'
+
+      - name: Apply the approved plans
+        env:
+          MLQUEST_DEFER_FINAL: "1"
+        run: |
+          set +e
+          python pipeline/run_upload.py --apply plans.json --job-id "$JOB_ID" --out outcome.json
+          echo "apply exit: $?"
+          set -e
+
+      - name: Commit and push the approved notes
+        run: |
+          set -euo pipefail
+          echo "failed" > push_status.txt
+          if [ ! -f outcome.json ]; then echo "No outcome — nothing to commit"; exit 0; fi
+          mapfile -t PATHS < <(python -c 'import json; print("\n".join(n["path"] for n in json.load(open("outcome.json")).get("notes", [])))')
+          if [ "${#PATHS[@]}" -eq 0 ]; then
+            echo "No notes written — nothing to commit"
+            echo "ok" > push_status.txt
+            exit 0
+          fi
+          git config user.name "Paritosh Gupta"
+          git config user.email "tosh.6868@gmail.com"
+          for p in "${PATHS[@]}"; do git add -A "${p%%/*}"; done
+          if git diff --cached --quiet; then
+            echo "No file changes to commit"
+          else
+            TITLES="$(python -c 'import json; print(", ".join(n.get("title", "") for n in json.load(open("outcome.json")).get("notes", [])))')"
+            git commit -m "Notes upload ${JOB_ID}: ${TITLES}"
+            for i in 1 2 3; do
+              if git push origin HEAD:master; then break; fi
+              git pull --rebase origin master || true
+              sleep 3
+            done
+          fi
+          git fetch origin master
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ]; then echo "ok" > push_status.txt; fi
+          cat push_status.txt
+
+      - name: Sync the ML.Quest notes index
+        run: |
+          if [ -f outcome.json ] && [ "$(cat push_status.txt)" = "ok" ]; then
+            for i in 1 2 3; do
+              code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+                -H "Authorization: Bearer ${MLQUEST_CRON_SECRET}" \
+                "${MLQUEST_APP_URL}/api/notes/sync" || true)
+              echo "sync attempt $i -> HTTP $code"
+              if [ "$code" = "200" ]; then break; fi
+              sleep 10
+            done
+          fi
+
+      - name: Report job status to ML.Quest
+        if: always()
+        run: python pipeline/job_progress.py --outcome outcome.json --job-id "$JOB_ID" --require-push || true
