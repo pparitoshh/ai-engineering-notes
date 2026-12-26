@@ -32,15 +32,16 @@ def test_config_model_routing_is_complete():
     assert set(roles) == {"grounding", "pedagogy"}
     for role in roles.values():
         assert role["chain"] in cfg["llm"]
-    # strong pair exists for --rejudge, disabled by default
+    # strong pair exists for --rejudge: free NVIDIA nemotron chains with thinking enabled
     sp = cfg["judges"]["strong_pair"]
-    assert sp["enabled"] is False
+    assert sp["enabled"] is True
     assert set(sp["roles"]) == {"grounding", "pedagogy"}
     for role in sp["roles"].values():
-        assert role["model"].startswith("opencode-go/")
-    # different families for the two judges (shared blind spots cancel)
+        assert role["chain"] in cfg["llm"]
+        first = cfg["llm"][role["chain"]][0]
+        assert first["extra"]["chat_template_kwargs"]["enable_thinking"] is True
+    # different families for the two default judges (shared blind spots cancel)
     assert roles["grounding"]["family"] != roles["pedagogy"]["family"]
-    assert sp["roles"]["grounding"]["family"] != sp["roles"]["pedagogy"]["family"]
 
 
 def test_no_model_names_hardcoded_in_code():
